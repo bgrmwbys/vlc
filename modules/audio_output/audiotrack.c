@@ -102,6 +102,10 @@ struct aout_sys_t {
         uint32_t i_last;
     } headpos;
 
+    /* Head position when play() was last called. Positions that did not move
+     * past it are not reliable: the AudioTrack did not (re)start yet. */
+    uint64_t i_play_pos;
+
     /* Used by AudioTrack_GetTimestampPositionUs */
     struct {
         jobject p_obj; /* AudioTimestamp ref */
@@ -653,6 +657,7 @@ AudioTrack_Reset( JNIEnv *env, audio_output_t *p_aout )
 
     AudioTrack_ResetPositions( env, p_aout );
     AudioTrack_ResetPlaybackHeadPosition( env, p_aout );
+    p_sys->i_play_pos = 0;
     p_sys->i_samples_written = 0;
 }
 
@@ -672,7 +677,20 @@ AudioTrack_GetSmoothPositionUs( JNIEnv *env, audio_output_t *p_aout )
     /* Fetch an AudioTrack position every SMOOTHPOS_INTERVAL_US (30ms) */
     if( i_now - p_sys->smoothpos.i_last_time >= SMOOTHPOS_INTERVAL_US )
     {
-        i_audiotrack_us = FRAMES_TO_US( AudioTrack_getPlaybackHeadPosition( env, p_aout ) );
+        uint64_t i_pos = AudioTrack_getPlaybackHeadPosition( env, p_aout );
+
+        /* The head position does not move until the AudioTrack is really
+         * playing, and that can take a while after play() (when resuming
+         * from pause, the output may need to leave standby first). Samples
+         * taken before would bias the average position forward for the
+         * whole SMOOTHPOS_SAMPLE_COUNT window, making the delay look shorter
+         * than it is: the aout core then inserts silence and, once the
+         * position catches up, finds the playback way too late and flushes
+         * the whole (2 seconds) buffer. */
+        if( i_pos <= p_sys->i_play_pos )
+            return 0;
+
+        i_audiotrack_us = FRAMES_TO_US( i_pos );
 
         p_sys->smoothpos.i_last_time = i_now;
 
@@ -751,10 +769,12 @@ AudioTrack_GetTimestampPositionUs( JNIEnv *env, audio_output_t *p_aout )
     }
 
     /* frame time should be after last play time
+     * frame position should be after the position at last play time
      * frame time shouldn't be in the future
      * frame time should be less than 10 seconds old */
     if( p_sys->timestamp.i_frame_us != 0 && p_sys->timestamp.i_frame_pos != 0
      && p_sys->timestamp.i_frame_us > p_sys->timestamp.i_play_time
+     && (uint64_t) p_sys->timestamp.i_frame_pos > p_sys->i_play_pos
      && i_now > p_sys->timestamp.i_frame_us
      && ( i_now - p_sys->timestamp.i_frame_us ) <= INT64_C(10000000) )
     {
@@ -2001,6 +2021,7 @@ Pause( audio_output_t *p_aout, bool b_pause, vlc_tick_t i_date )
     {
         p_sys->b_thread_paused = false;
         AudioTrack_ResetPositions( env, p_aout );
+        p_sys->i_play_pos = AudioTrack_getPlaybackHeadPosition( env, p_aout );
         JNI_AT_CALL_VOID( play );
         CHECK_AT_EXCEPTION( "play" );
     }
