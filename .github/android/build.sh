@@ -3,7 +3,8 @@
 # nightly build type, debug-signed) with the VLC fix in /build/fix.patch.
 set -ex
 
-ABI="${ABI:-arm64}"
+# Not named ABI: GMP's configure reads $ABI from the environment
+TARGET_ABI="${TARGET_ABI:-arm64}"
 
 git config --global --add safe.directory '*'
 git config --global user.name "android-build"
@@ -23,7 +24,7 @@ cp /build/debug.keystore "$HOME/.android/debug.keystore"
 ./buildsystem/compile-remoteaccess.sh --download || echo "WARNING: remote access web interface not bundled"
 
 # Fetch libvlcjni and the VLC sources it pins
-./buildsystem/compile.sh --init -a "$ABI"
+./buildsystem/compile.sh --init -a "$TARGET_ABI"
 
 # Apply the fix on top of the pinned VLC 3.0.x sources
 cd libvlcjni/vlc
@@ -38,6 +39,6 @@ cd ../..
 
 # Build libvlc (prebuilt contribs when available), medialibrary and the app.
 # -b keeps our patched VLC sources instead of resetting them.
-./buildsystem/compile.sh -b -t --nightly -a "$ABI"
+./buildsystem/compile.sh -b -t --nightly -a "$TARGET_ABI"
 
 ls -la application/app/build/outputs/apk/nightly/

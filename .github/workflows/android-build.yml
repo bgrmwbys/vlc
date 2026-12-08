@@ -53,7 +53,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          docker run --rm -u root -e HOME=/root -e VLC_ANDROID_REF -e ABI=arm64 \
+          docker run --rm -u root -e HOME=/root -e VLC_ANDROID_REF -e TARGET_ABI=arm64 \
             -v "$PWD/build:/build" "$BUILD_IMAGE" sh /build/build.sh 2>&1 | tee build.log
 
       - name: Report the end of the log
