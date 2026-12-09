@@ -801,9 +801,39 @@ TimeGet( audio_output_t *p_aout, vlc_tick_t *restrict p_delay )
         goto bailout;
 
     i_audiotrack_us = AudioTrack_GetTimestampPositionUs( env, p_aout );
+    const char *psz_diag_src = "ts";
 
     if( i_audiotrack_us <= 0 )
+    {
         i_audiotrack_us = AudioTrack_GetSmoothPositionUs(env, p_aout );
+        psz_diag_src = i_audiotrack_us > 0 ? "smooth" : "none";
+    }
+
+    /* DIAGNOSTIC (not for upstream): trace timing for 5s after play() */
+    {
+        vlc_tick_t i_diag_now = mdate();
+        vlc_tick_t i_diag_t = i_diag_now - p_sys->timestamp.i_play_time;
+        if( i_diag_t < INT64_C(5000000) )
+        {
+            vlc_tick_t i_diag_delay = i_audiotrack_us > 0 ?
+                FRAMES_TO_US( p_sys->i_samples_written ) - i_audiotrack_us
+                + BYTES_TO_US( p_sys->circular.i_write - p_sys->circular.i_read )
+                : 0;
+            msg_Err( p_aout, "atdiag t=%"PRId64"ms src=%s delay=%"PRId64"us "
+                     "head=%"PRIu64" playpos=%"PRIu64" tspos=%"PRId64
+                     " tsage=%"PRId64"us smoothn=%u smoothlat=%"PRId64"us "
+                     "written=%"PRIu64" circ=%"PRId64"us rate=%u",
+                     i_diag_t / 1000, psz_diag_src, i_diag_delay,
+                     AudioTrack_getPlaybackHeadPosition( env, p_aout ),
+                     p_sys->i_play_pos, (int64_t) p_sys->timestamp.i_frame_pos,
+                     p_sys->timestamp.i_frame_us ?
+                        i_diag_now - (vlc_tick_t) p_sys->timestamp.i_frame_us : -1,
+                     p_sys->smoothpos.i_count, p_sys->smoothpos.i_latency_us,
+                     (uint64_t) p_sys->i_samples_written,
+                     BYTES_TO_US( p_sys->circular.i_write - p_sys->circular.i_read ),
+                     p_sys->fmt.i_rate );
+        }
+    }
 
 /* Debug log for both delays */
 #if 0
@@ -2022,6 +2052,10 @@ Pause( audio_output_t *p_aout, bool b_pause, vlc_tick_t i_date )
         p_sys->b_thread_paused = false;
         AudioTrack_ResetPositions( env, p_aout );
         p_sys->i_play_pos = AudioTrack_getPlaybackHeadPosition( env, p_aout );
+        msg_Err( p_aout, "atdiag resume: playpos=%"PRIu64" written=%"PRIu64
+                 " rate=%u channels=%u", p_sys->i_play_pos,
+                 (uint64_t) p_sys->i_samples_written, p_sys->fmt.i_rate,
+                 p_sys->fmt.i_channels );
         JNI_AT_CALL_VOID( play );
         CHECK_AT_EXCEPTION( "play" );
     }
