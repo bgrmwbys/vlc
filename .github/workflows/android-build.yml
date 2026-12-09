@@ -7,7 +7,7 @@ name: VLC for Android debug APK
 
 on:
   push:
-    branches: [android-build]
+    branches: [android-build, android-build-diag]
   workflow_dispatch:
     inputs:
       fix_branch:
@@ -41,10 +41,15 @@ jobs:
 
       - name: Export the fix as a patch
         run: |
-          git fetch --depth=2 origin "$FIX_BRANCH"
+          # android-build-diag adds a diagnostic logging commit on top of the fix
+          count=1
+          if [ "$GITHUB_REF_NAME" = android-build-diag ] && [ -z "${{ inputs.fix_branch }}" ]; then
+            FIX_BRANCH=audiotrack-diag; count=2
+          fi
+          git fetch --depth=$((count + 1)) origin "$FIX_BRANCH"
           mkdir -p build
-          git format-patch -1 --stdout FETCH_HEAD > build/fix.patch
-          head -n 6 build/fix.patch
+          git format-patch -$count --stdout FETCH_HEAD > build/fix.patch
+          grep '^Subject:' build/fix.patch
           cp .github/android/debug.keystore .github/android/build.sh build/
 
       - name: Pull the build image
@@ -74,7 +79,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: vlc-android-arm64-debug-apk
+          name: vlc-android-arm64-debug-apk-${{ github.ref_name }}
           path: out/*.apk
           retention-days: 30
           if-no-files-found: error
